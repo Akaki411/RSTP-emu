@@ -1,5 +1,5 @@
 opencv-python
 pillow
-pygrabber; platform_system == "win32"
+pygrabber; platform_system == "Windows"
 patchelf; platform_system == "linux"
 nuitka

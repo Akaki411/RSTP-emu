@@ -75,24 +75,7 @@ chmod +x scripts/build-linux.sh
 ```
 
 The first run downloads the required Nuitka toolchain. A C compiler is needed
-(MSVC on Windows; `gcc` on Linux).
-
-## Configuration
-
-All parameters are edited from the **Settings** tab inside the app. Nothing is
-written to disk: the app always starts with the built-in defaults below, and any
-changes you make apply **for the current session only** and reset on restart.
-
-| Key                    | Description                          | Default |
-| ---------------------- | ------------------------------------ | ------- |
-| `rtsp_port`            | TCP port the RTSP server listens on  | `8554`  |
-| `rtsp_path`            | Stream path appended to the URL      | `/`     |
-| `frame_width`          | Requested capture width              | `640`   |
-| `frame_height`         | Requested capture height             | `480`   |
-| `fps`                  | Capture / streaming frame rate       | `30`    |
-
-Clicking **Apply** applies changes live: the RTSP server restarts to pick up a
-new port/path, and the resolution is re-applied to camera sources.
+(MSVC on Windows; `gcc` on Linux)
 
 
 ## License

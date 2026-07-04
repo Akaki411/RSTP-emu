@@ -20,7 +20,8 @@ DEFAULT_SETTINGS = {
     "default_camera_index": 0,
     "frame_width": 640,
     "frame_height": 480,
-    "fps": 30,
+    "fps": 10,
+    "tcp_interleaved": True,
 }
 
 
@@ -94,9 +95,18 @@ class RTSPServer:
     def handle_client(self, client_sock, client_addr):
         session_id = "987654321"
         client_rtp_port = None
+        transport_mode = "udp"        # "udp" or "tcp" (interleaved)
+        rtp_channel = 0               # interleaved channel for RTP data
         streaming = False
         stop_stream_event = threading.Event()
         stream_thread = None
+        # Both control replies and interleaved RTP data share this TCP socket,
+        # so every send must be serialized to avoid corrupting the stream.
+        send_lock = threading.Lock()
+
+        def send(data):
+            with send_lock:
+                client_sock.sendall(data)
 
         with self.app.client_lock:
             self.app.client_count += 1
@@ -129,13 +139,35 @@ class RTSPServer:
 
                 match method:
                     case "SETUP":
+                        transport = ""
                         for line in lines:
                             if line.lower().startswith("transport:"):
-                                if "client_port=" in line:
-                                    ports = line.split("client_port=")[1].split(";")[0].split("-")
-                                    client_rtp_port = int(ports[0])
+                                transport = line
                                 break
-                        response = f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nTransport: RTP/AVP;unicast;client_port={client_rtp_port}-{client_rtp_port + 1};server_port=6004-6005\r\nSession: {session_id}\r\n\r\n"
+
+                        allow_tcp = self.app.config.get("tcp_interleaved", False)
+                        if allow_tcp and "RTP/AVP/TCP" in transport:
+                            transport_mode = "tcp"
+                            if "interleaved=" in transport:
+                                channels = transport.split("interleaved=")[1].split(";")[0].split("-")
+                                rtp_channel = int(channels[0])
+                            else:
+                                rtp_channel = 0
+                            response = (
+                                f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\n"
+                                f"Transport: RTP/AVP/TCP;unicast;interleaved={rtp_channel}-{rtp_channel + 1}\r\n"
+                                f"Session: {session_id}\r\n\r\n"
+                            )
+                        else:
+                            transport_mode = "udp"
+                            if "client_port=" in transport:
+                                ports = transport.split("client_port=")[1].split(";")[0].split("-")
+                                client_rtp_port = int(ports[0])
+                            response = (
+                                f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\n"
+                                f"Transport: RTP/AVP;unicast;client_port={client_rtp_port}-{client_rtp_port + 1};server_port=6004-6005\r\n"
+                                f"Session: {session_id}\r\n\r\n"
+                            )
                     case "OPTIONS":
                         response = f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nPublic: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN\r\n\r\n"
                     case "DESCRIBE":
@@ -151,26 +183,33 @@ class RTSPServer:
                         response = f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nContent-Type: application/sdp\r\nContent-Length: {len(sdp)}\r\n\r\n{sdp}"
                     case "PLAY":
                         response = f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nSession: {session_id}\r\nRTP-Info: url={url};seq=1;rtptime=0\r\n\r\n"
-                        client_sock.sendall(response.encode('utf-8'))
+                        send(response.encode('utf-8'))
 
-                        if client_rtp_port and not streaming:
+                        if not streaming and (transport_mode == "tcp" or client_rtp_port):
                             streaming = True
                             stop_stream_event.clear()
-                            stream_thread = threading.Thread(
-                                target=self.stream_rtp,
-                                args=(client_addr[0], client_rtp_port, stop_stream_event),
-                                daemon=True
-                            )
+                            if transport_mode == "tcp":
+                                stream_thread = threading.Thread(
+                                    target=self.stream_rtp_tcp,
+                                    args=(send, rtp_channel, stop_stream_event, client_addr),
+                                    daemon=True
+                                )
+                            else:
+                                stream_thread = threading.Thread(
+                                    target=self.stream_rtp,
+                                    args=(client_addr[0], client_rtp_port, stop_stream_event),
+                                    daemon=True
+                                )
                             stream_thread.start()
                         continue
                     case "TEARDOWN":
                         response = f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nSession: {session_id}\r\n\r\n"
-                        client_sock.sendall(response.encode('utf-8'))
+                        send(response.encode('utf-8'))
                         break
                     case _:
                         response = f"RTSP/1.0 404 Not Found\r\nCSeq: {cseq}\r\n\r\n"
 
-                client_sock.sendall(response.encode('utf-8'))
+                send(response.encode('utf-8'))
 
         except Exception as e:
             print(f"[RTSP] Client session error: {e}")
@@ -234,6 +273,57 @@ class RTSPServer:
 
         udp_sock.close()
         print(f"[RTP] Thread {client_ip}:{rtp_port} is stopped")
+
+    def stream_rtp_tcp(self, send, channel, stop_event, client_addr):
+        seq_num = 0
+        timestamp = 0
+        ssrc = 123456
+        fps = self.app.fps
+        sleep_time = 1.0 / fps
+
+        print(f"[RTP] TCP interleaved thread started for {client_addr} on channel {channel}")
+
+        while not stop_event.is_set() and self.app.running:
+            start_time = time.time()
+            frame = None
+
+            with self.app.frame_lock:
+                if self.app.latest_frame is not None:
+                    frame = self.app.latest_frame.copy()
+
+            if frame is not None:
+                ret, encoded_img = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+                if ret:
+                    payload = encoded_img.tobytes()
+
+                    byte0 = (2 << 6)
+                    byte1 = (1 << 7) | 26
+                    timestamp += int(90000 / fps)
+                    if timestamp >= 0xFFFFFFFF: timestamp = 0
+                    rtp_header = struct.pack('!BBHII', byte0, byte1, seq_num, timestamp, ssrc)
+
+                    h, w = frame.shape[:2]
+                    width_b = min(255, w // 8)
+                    height_b = min(255, h // 8)
+                    jpeg_header = struct.pack('!BBBBBBBB', 0, 0, 0, 0, 1, 70, width_b, height_b)
+
+                    rtp_packet = rtp_header + jpeg_header + payload
+
+                    if len(rtp_packet) <= 0xFFFF:
+                        packet = b'$' + bytes([channel]) + struct.pack('!H', len(rtp_packet)) + rtp_packet
+                        try:
+                            send(packet)
+                            with self.app.bytes_lock:
+                                self.app.bytes_sent += len(packet)
+                        except Exception:
+                            break
+                    seq_num = (seq_num + 1) % 65536
+
+            elapsed = time.time() - start_time
+            if elapsed < sleep_time:
+                time.sleep(sleep_time - elapsed)
+
+        print(f"[RTP] TCP interleaved thread for {client_addr} is stopped")
 
 
 class App:
@@ -516,14 +606,26 @@ class App:
             ttk.Entry(container, textvariable=var, width=24).grid(row=row, column=1, sticky="w", pady=4)
             self.settings_vars[key] = var
 
-        ttk.Button(container, text="Apply", command=self.apply_settings).grid(row=len(fields), column=0, columnspan=2, sticky="w", pady=(16, 0))
+        tcp_row = len(fields)
+        ttk.Label(container, text="TCP interleaved").grid(row=tcp_row, column=0, sticky="w", pady=4, padx=(0, 12))
+        self.tcp_interleaved_var = tk.BooleanVar(
+            value=bool(self.config.get("tcp_interleaved", DEFAULT_SETTINGS.get("tcp_interleaved", True)))
+        )
+        ttk.Checkbutton(
+            container,
+            text="Stream RTP over the RTSP connection (RTP/AVP/TCP)",
+            variable=self.tcp_interleaved_var,
+        ).grid(row=tcp_row, column=1, sticky="w", pady=4)
+
+        ttk.Button(container, text="Apply", command=self.apply_settings).grid(row=tcp_row + 1, column=0, columnspan=2, sticky="w", pady=(16, 0))
         ttk.Label(
             container,
             text="Settings apply for the current session only and reset to defaults\n"
                  "on restart. Port/path changes restart the RTSP server; resolution\n"
-                 "applies to camera sources.",
+                 "applies to camera sources. TCP interleaved lets clients request\n"
+                 "RTP/AVP/TCP transport.",
             foreground="#666666",
-        ).grid(row=len(fields) + 1, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        ).grid(row=tcp_row + 2, column=0, columnspan=2, sticky="w", pady=(12, 0))
 
     def apply_settings(self):
         new = {}
@@ -541,6 +643,7 @@ class App:
         if not path.startswith("/"):
             path = "/" + path
         new["rtsp_path"] = path
+        new["tcp_interleaved"] = bool(self.tcp_interleaved_var.get())
 
         self.config.update(new)
         self.width = new["frame_width"]
@@ -577,8 +680,6 @@ class App:
         if frame is not None:
             cv2_image = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             pil_image = Image.fromarray(cv2_image)
-            # Fit the preview into a fixed-size canvas so switching to a video of
-            # a different resolution never resizes the window or rescales the UI.
             pil_image = self.fit_to_canvas(pil_image, self.width, self.height)
             self.draw_overlay(pil_image, frame)
             imgtk = ImageTk.PhotoImage(image=pil_image)
