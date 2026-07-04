@@ -39,17 +39,7 @@ if [ $? -ne 0 ]; then
 fi
 
 clear
-python -m nuitka \
-    --onefile \
-    --assume-yes-for-downloads \
-    --enable-plugin=tk-inter \
-    --output-dir=build \
-    --output-filename=rtsp-emulator \
-    --jobs=4 \
-    --lto=yes \
-    --show-progress \
-    --show-memory \
-    emulator.py
+python emulator.py
 
 if [ $? -ne 0 ]; then
     echo "[ERROR] Compilation error"

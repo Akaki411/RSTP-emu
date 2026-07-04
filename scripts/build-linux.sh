@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-cd "$(dirname "$0")/.."
+cd ../
 
 echo "Check Python installation..."
 if ! command -v python3 >/dev/null 2>&1; then
@@ -54,3 +54,10 @@ if [ $? -ne 0 ]; then
     read -r -p "Press Enter to exit..."
     exit 1
 fi
+
+cd ./build/
+
+mkdir -p ./release/x86_64
+cp ./rtsp-emulator ./release/x86_64/
+chmod +x release/x86_64/rtsp-emulator
+tar -C release -czf rtsp-emulator-linux-x86_64.tar.gz x86_64/rtsp-emulator
