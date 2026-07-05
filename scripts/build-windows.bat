@@ -48,6 +48,9 @@ python -m nuitka ^
     --assume-yes-for-downloads ^
     --enable-plugin=tk-inter ^
     --include-package=pygrabber ^
+    --include-package=comtypes ^
+    --include-data-files=resources/logo.png=resources/logo.png ^
+    --windows-icon-from-ico=resources/logo.ico ^
     --windows-console-mode=disable ^
     --output-dir=build ^
     --output-filename=rtsp-emulator ^

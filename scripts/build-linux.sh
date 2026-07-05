@@ -41,6 +41,7 @@ python -m nuitka \
     --onefile \
     --assume-yes-for-downloads \
     --enable-plugin=tk-inter \
+    --include-data-files=resources/logo.png=resources/logo.png \
     --output-dir=build \
     --output-filename=rtsp-emulator \
     --jobs=4 \
@@ -59,5 +60,17 @@ cd ./build/
 
 mkdir -p ./release/x86_64
 cp ./rtsp-emulator ./release/x86_64/
+cp ../resources/logo.png ./release/x86_64/rtsp-emulator.png
 chmod +x release/x86_64/rtsp-emulator
-tar -C release -czf rtsp-emulator-linux-x86_64.tar.gz x86_64/rtsp-emulator
+
+cat > ./release/x86_64/rtsp-emulator.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=RTSP IP Camera Emulator
+Exec=rtsp-emulator
+Icon=rtsp-emulator.png
+Terminal=false
+Categories=Utility;AudioVideo;
+EOF
+
+tar -C release -czf rtsp-emulator-linux-x86_64.tar.gz x86_64/rtsp-emulator x86_64/rtsp-emulator.png x86_64/rtsp-emulator.desktop

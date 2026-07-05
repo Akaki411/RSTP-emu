@@ -13,6 +13,9 @@ from PIL import Image, ImageTk, ImageDraw, ImageFont
 IS_WINDOWS = sys.platform.startswith("win")
 IS_LINUX = sys.platform.startswith("linux")
 
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+LOGO_PATH = os.path.join(APP_DIR, "resources", "logo.png")
+
 OPEN_FILE_LABEL = "Open video file..."
 DEFAULT_SETTINGS = {
     "rtsp_port": 8554,
@@ -227,13 +230,13 @@ class RTSPServer:
         seq_num = 0
         timestamp = 0
         ssrc = 123456
-        fps = self.app.fps
-        sleep_time = 1.0 / fps
 
         print(f"[RTP] Thread started on {client_ip}:{rtp_port}")
 
         while not stop_event.is_set() and self.app.running:
             start_time = time.time()
+            fps = max(1, self.app.fps)
+            sleep_time = 1.0 / fps
             frame = None
             
             with self.app.frame_lock:
@@ -278,13 +281,13 @@ class RTSPServer:
         seq_num = 0
         timestamp = 0
         ssrc = 123456
-        fps = self.app.fps
-        sleep_time = 1.0 / fps
 
         print(f"[RTP] TCP interleaved thread started for {client_addr} on channel {channel}")
 
         while not stop_event.is_set() and self.app.running:
             start_time = time.time()
+            fps = max(1, self.app.fps)
+            sleep_time = 1.0 / fps
             frame = None
 
             with self.app.frame_lock:
@@ -467,8 +470,10 @@ class App:
                 names = FilterGraph().get_input_devices()
                 if names:
                     return [(i, name) for i, name in enumerate(names)]
-            except Exception as e:
-                print(f"[CAM] Could not read device names: {e}")
+            except Exception:
+                import traceback
+                print("[CAM] Could not read device names, falling back to generic labels:")
+                traceback.print_exc()
         elif IS_LINUX:
             import glob
             import re
@@ -568,6 +573,25 @@ class App:
         self.source_selector.set(label)
         self.activate_source(label)
 
+    def resize_to_output(self, frame, target_w, target_h):
+        fh, fw = frame.shape[:2]
+        if fw == 0 or fh == 0 or target_w < 1 or target_h < 1:
+            return frame
+        scale = min(target_w / fw, target_h / fh)
+        new_w = max(1, min(target_w, round(fw * scale)))
+        new_h = max(1, min(target_h, round(fh * scale)))
+        interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+        resized = cv2.resize(frame, (new_w, new_h), interpolation=interp)
+        top = (target_h - new_h) // 2
+        bottom = target_h - new_h - top
+        left = (target_w - new_w) // 2
+        right = target_w - new_w - left
+        if top or bottom or left or right:
+            resized = cv2.copyMakeBorder(
+                resized, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(0, 0, 0)
+            )
+        return resized
+
     def update_camera_feed(self):
         while self.running:
             frame = None
@@ -581,6 +605,7 @@ class App:
                         frame = None
 
             if frame is not None:
+                frame = self.resize_to_output(frame, self.width, self.height)
                 with self.frame_lock:
                     self.latest_frame = frame.copy()
 
@@ -759,5 +784,11 @@ if __name__ == "__main__":
     sys.stdout = log_capture
 
     root = tk.Tk()
+    try:
+        root.app_icon = tk.PhotoImage(file=LOGO_PATH)
+        root.iconphoto(True, root.app_icon)
+    except Exception as e:
+        print(f"[UI] Could not set app icon: {e}")
+
     app = App(root, config_data, log_capture)
     root.mainloop()
