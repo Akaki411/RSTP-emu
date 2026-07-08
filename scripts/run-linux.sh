@@ -39,7 +39,7 @@ if [ $? -ne 0 ]; then
 fi
 
 clear
-python emulator.py
+python main.py
 
 if [ $? -ne 0 ]; then
     echo "[ERROR] Compilation error"

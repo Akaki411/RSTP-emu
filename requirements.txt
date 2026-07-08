@@ -1,5 +1,5 @@
-opencv-python
-pillow
-pygrabber; platform_system == "Windows"
-patchelf; platform_system == "Linux"
+opencv-python-headless
+numpy
+pygrabber; sys_platform == "Windows"
+patchelf; sys_platform == "Linux"
 nuitka

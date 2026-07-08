@@ -47,18 +47,23 @@ python -m nuitka ^
     --msvc=latest ^
     --assume-yes-for-downloads ^
     --enable-plugin=tk-inter ^
+    --include-package=core ^
+    --include-package=data ^
+    --include-package=pages ^
+    --include-package=ui ^
     --include-package=pygrabber ^
     --include-package=comtypes ^
     --include-data-files=resources/logo.png=resources/logo.png ^
     --windows-icon-from-ico=resources/logo.ico ^
     --windows-console-mode=disable ^
+    --python-flag=no_docstrings ^
     --output-dir=build ^
     --output-filename=rtsp-emulator ^
     --jobs=4 ^
     --lto=yes ^
     --show-progress ^
     --show-memory ^
-    emulator.py
+    main.py
 
 if errorlevel 1 (
     echo [ERROR] Compilation error

@@ -41,14 +41,19 @@ python -m nuitka \
     --onefile \
     --assume-yes-for-downloads \
     --enable-plugin=tk-inter \
+    --include-package=core \
+    --include-package=data \
+    --include-package=pages \
+    --include-package=ui \
     --include-data-files=resources/logo.png=resources/logo.png \
+    --python-flag=no_docstrings \
     --output-dir=build \
     --output-filename=rtsp-emulator \
     --jobs=4 \
     --lto=yes \
     --show-progress \
     --show-memory \
-    emulator.py
+    main.py
 
 if [ $? -ne 0 ]; then
     echo "[ERROR] Compilation error"

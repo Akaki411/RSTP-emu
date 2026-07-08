@@ -42,7 +42,7 @@ if errorlevel 1 (
 )
 
 cls
-python emulator.py
+python main.py
 
 if errorlevel 1 (
     echo [ERROR] Start error
