@@ -3,7 +3,7 @@ from tkinter import ttk
 
 from core.streamer import Streamer
 from core.rtsp_server import RTSPServer
-from core.gige_server import GigEVisionServer
+from core.genicam_server import GenICamServer
 from pages.preview_page import PreviewPage
 from pages.settings_page import SettingsPage
 from ui.source_controller import SourceController
@@ -33,7 +33,7 @@ class App:
         self.gige_page = PreviewPage(self.notebook, self.streamer, config, log_capture, self.sources, "gige")
         self.settings_page = SettingsPage(self.notebook, config, self.apply_settings)
         self.notebook.add(self.rtsp_page, text="RTSP")
-        self.notebook.add(self.gige_page, text="GigE Vision")
+        self.notebook.add(self.gige_page, text="GigE Vision / GenICam")
         self.notebook.add(self.settings_page, text="Settings")
 
         self.streamer.start()
@@ -52,7 +52,7 @@ class App:
         if name == "rtsp":
             return RTSPServer(self.streamer)
         if name == "gige":
-            return GigEVisionServer(self.streamer)
+            return GenICamServer(self.streamer)
         return None
 
     def set_active_protocol(self, name):

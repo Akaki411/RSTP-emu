@@ -16,12 +16,16 @@ CMD_WRITEREG = 0x0082
 ACK_WRITEREG = 0x0083
 CMD_READMEM = 0x0084
 ACK_READMEM = 0x0085
+CMD_WRITEMEM = 0x0086
+ACK_WRITEMEM = 0x0087
 
 REG_SCP_HOST_PORT = 0x0D00
 REG_SCPS_PACKET_SIZE = 0x0D04
 REG_SCDA = 0x0D18
 REG_ACQUISITION_START = 0x00030000
 REG_ACQUISITION_STOP = 0x00030004
+
+GVSP_HEADER_SIZE = 8
 
 GVSP_CONTENT_LEADER = 1
 GVSP_CONTENT_TRAILER = 2
@@ -47,7 +51,7 @@ def _put_string(buf, offset, text, size):
     buf[offset:offset + len(encoded)] = encoded
 
 
-def build_discovery_ack_payload():
+def build_discovery_ack_payload(manufacturer="RTSP-emu", model="GigE Vision Emulator"):
     buf = bytearray(0xF8)
     struct.pack_into("!I", buf, 0x0000, 0x00010002)
     struct.pack_into("!I", buf, 0x0004, 0x80000000)
@@ -57,8 +61,8 @@ def build_discovery_ack_payload():
     struct.pack_into("!I", buf, 0x0014, 0x00000004)
     struct.pack_into("!I", buf, 0x0024, 0x7F000001)
     struct.pack_into("!I", buf, 0x0034, 0xFFFFFF00)
-    _put_string(buf, 0x0048, "RTSP-emu", 32)
-    _put_string(buf, 0x0068, "GigE Vision Emulator", 32)
+    _put_string(buf, 0x0048, manufacturer, 32)
+    _put_string(buf, 0x0068, model, 32)
     _put_string(buf, 0x0088, "1.0", 32)
     _put_string(buf, 0x00D8, "0001", 16)
     _put_string(buf, 0x00E8, "rtsp-emu", 16)
@@ -88,15 +92,19 @@ def gvsp_image_leader(pixel_format, width, height):
 
 
 def gvsp_image_trailer(height):
-    return struct.pack("!HHI", 0, GVSP_PAYLOAD_IMAGE, height)
+    return struct.pack("!H", 0)
 
 
 class GigEVisionServer:
+    CONFIG_PREFIX = "gige"
+    LOG_TAG = "GIGE"
+
     def __init__(self, streamer):
         self.streamer = streamer
         self.config = streamer.config
-        self.port = self.config.get("gige_port", 3956)
-        self.packet_size = max(576, self.config.get("gige_packet_size", 1444))
+        p = self.CONFIG_PREFIX
+        self.port = self.config.get(f"{p}_port", 3956)
+        self.packet_size = max(576, self.config.get(f"{p}_packet_size", 1444))
 
         self.running = True
         self.gvcp_sock = None
@@ -123,11 +131,11 @@ class GigEVisionServer:
         self.gvcp_thread = threading.Thread(target=self._run_gvcp, daemon=True)
         self.gvcp_thread.start()
 
-        host = self.config.get("gige_stream_host", "")
-        port = self.config.get("gige_stream_port", 0)
+        host = self.config.get(f"{self.CONFIG_PREFIX}_stream_host", "")
+        port = self.config.get(f"{self.CONFIG_PREFIX}_stream_port", 0)
         if host and port:
             self.start_stream(host, int(port))
-            print(f"[GIGE] Streaming to configured target {host}:{port}")
+            print(f"[{self.LOG_TAG}] Streaming to configured target {host}:{port}")
 
     def stop(self):
         self.running = False
@@ -148,9 +156,9 @@ class GigEVisionServer:
             pass
         try:
             self.gvcp_sock.bind(("", self.port))
-            print(f"[GIGE] GVCP control server on udp://0.0.0.0:{self.port}")
+            print(f"[{self.LOG_TAG}] GVCP control server on udp://0.0.0.0:{self.port}")
         except Exception as e:
-            print(f"[GIGE] Could not bind GVCP port {self.port}: {e}")
+            print(f"[{self.LOG_TAG}] Could not bind GVCP port {self.port}: {e}")
             return
 
         while self.running:
@@ -164,7 +172,7 @@ class GigEVisionServer:
             try:
                 self._handle_gvcp(data, addr)
             except Exception as e:
-                print(f"[GIGE] GVCP handler error: {e}")
+                print(f"[{self.LOG_TAG}] GVCP handler error: {e}")
 
     def _handle_gvcp(self, data, addr):
         if len(data) < 8 or data[0] != GVCP_MAGIC:
@@ -175,12 +183,12 @@ class GigEVisionServer:
         payload = data[8:8 + length]
 
         if command == CMD_DISCOVERY:
-            self._send_ack(addr, ACK_DISCOVERY, req_id, build_discovery_ack_payload())
+            self._send_ack(addr, ACK_DISCOVERY, req_id, self._discovery_payload())
         elif command == CMD_READREG:
             out = bytearray()
             for i in range(0, len(payload), 4):
                 address = int.from_bytes(payload[i:i + 4], "big")
-                out += struct.pack("!I", self.registers.get(address, 0) & 0xFFFFFFFF)
+                out += struct.pack("!I", self._read_register(address) & 0xFFFFFFFF)
             self._send_ack(addr, ACK_READREG, req_id, bytes(out))
         elif command == CMD_WRITEREG:
             written = []
@@ -191,11 +199,27 @@ class GigEVisionServer:
                 written.append((address, value))
             self._send_ack(addr, ACK_WRITEREG, req_id, struct.pack("!HH", 0, len(written)))
             self._apply_register_writes(written)
+        elif command == CMD_WRITEMEM:
+            address = int.from_bytes(payload[0:4], "big") if len(payload) >= 4 else 0
+            data = payload[4:]
+            value = int.from_bytes(data[:4], "big") if data else 0
+            self.registers[address] = value
+            self._send_ack(addr, ACK_WRITEMEM, req_id, struct.pack("!I", 0))
+            self._apply_register_writes([(address, value)])
         elif command == CMD_READMEM:
             address = int.from_bytes(payload[0:4], "big") if len(payload) >= 4 else 0
             count = int.from_bytes(payload[6:8], "big") if len(payload) >= 8 else 0
-            count = min(count, 512)
-            self._send_ack(addr, ACK_READMEM, req_id, struct.pack("!I", address) + bytes(count))
+            count = min(count, 4096)
+            self._send_ack(addr, ACK_READMEM, req_id, struct.pack("!I", address) + self._read_mem(address, count))
+
+    def _discovery_payload(self):
+        return build_discovery_ack_payload()
+
+    def _read_register(self, address):
+        return self.registers.get(address, 0) & 0xFFFFFFFF
+
+    def _read_mem(self, address, count):
+        return bytes(count)
 
     def _send_ack(self, addr, ack_command, req_id, payload):
         header = struct.pack("!HHHH", 0x0000, ack_command, len(payload), req_id)
@@ -215,7 +239,7 @@ class GigEVisionServer:
                 dest_port = self.registers.get(REG_SCP_HOST_PORT, 0) & 0xFFFF
                 if dest_ip != "0.0.0.0" and dest_port:
                     self.start_stream(dest_ip, dest_port)
-                    print(f"[GIGE] Acquisition started -> {dest_ip}:{dest_port}")
+                    print(f"[{self.LOG_TAG}] Acquisition started -> {dest_ip}:{dest_port}")
             else:
                 self.stop_stream()
 
@@ -257,9 +281,10 @@ class GigEVisionServer:
     def _stream_loop(self, ip, port, stop_event):
         udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         block_id = 1
-        payload_size = max(576, self.config.get("gige_packet_size", 1444))
+        packet_size = self.registers.get(REG_SCPS_PACKET_SIZE, self.packet_size)
+        payload_size = max(1, packet_size - GVSP_HEADER_SIZE)
 
-        print(f"[GVSP] Streaming thread started -> {ip}:{port}")
+        print(f"[GVSP] Streaming thread started -> {ip}:{port} (packet_size={packet_size}, payload={payload_size})")
 
         while not stop_event.is_set() and self.streamer.running:
             start_time = time.time()

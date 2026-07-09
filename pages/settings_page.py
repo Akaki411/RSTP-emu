@@ -32,7 +32,7 @@ class SettingsPage(ttk.Frame):
             variable=self.tcp_var,
         ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
-        gige_frame = ttk.LabelFrame(container, text="GigE Vision", padding=12)
+        gige_frame = ttk.LabelFrame(container, text="GigE Vision / GenICam", padding=12)
         gige_frame.pack(anchor="nw", fill=tk.X, pady=(12, 0))
         self._add_entry(gige_frame, 0, "GVCP port", "gige_port")
         self._add_entry(gige_frame, 1, "GVSP packet size", "gige_packet_size")
@@ -40,8 +40,9 @@ class SettingsPage(ttk.Frame):
         self._add_entry(gige_frame, 3, "Stream target port", "gige_stream_port")
         ttk.Label(
             gige_frame,
-            text="Leave the stream target empty to wait for a GigE Vision\n"
-                 "controller (GVCP), or set host/port to push GVSP directly.",
+            text="Acts as a GigE Vision device that also serves a GenApi feature XML.\n"
+                 "Leave the stream target empty to wait for a controller (GVCP),\n"
+                 "or set host/port to push GVSP directly.",
             foreground="#666666",
         ).grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
 

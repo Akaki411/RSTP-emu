@@ -128,7 +128,7 @@ class PreviewPage(tk.Frame):
 
     def _endpoint(self):
         if self.protocol_label == "gige":
-            return f"GigE Vision | GVCP udp:{self.config.get('gige_port', 3956)}"
+            return f"GigE Vision / GenICam | GVCP udp:{self.config.get('gige_port', 3956)}"
         port = self.config.get("rtsp_port", 8554)
         path = self.config.get("rtsp_path", "/")
         return f"rtsp://localhost:{port}{path}"

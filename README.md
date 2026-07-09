@@ -7,7 +7,7 @@ A portable desktop tool that turns your computer's webcam into an RTSP IP or Gig
 
 ## Features
 
-- **Two streaming protocols** — **RTSP** or **GigE Vision**
+- **Two protocol modes** — **RTSP** or a combined **GigE Vision / GenICam** mode
 - **Webcam mode** — re-streams any local camera.
 - **Video file mode** — pick a video file from the source dropdown; streamed in an
   endless **loop**.
@@ -52,11 +52,11 @@ python main.py
 
 ### Protocols and tabs
 
-The **RTSP** and **GigE Vision** tabs each show the live preview and select the
-active protocol: whichever of the two tabs is open, that protocol is streaming.
-Switching between them stops the previous protocol and starts the new one.
-Opening the **Settings** tab does **not** stop the current stream — transmission
-only changes when you switch between the two protocol tabs.
+The **RTSP** and **GigE Vision / GenICam** tabs each show the live preview and
+select the active protocol: whichever protocol tab is open, that protocol is
+streaming. Switching between them stops the previous protocol and starts the new
+one. Opening the **Settings** tab does **not** stop the current stream —
+transmission only changes when you switch between the protocol tabs.
 
 Connect any RTSP client to the stream, for example with VLC or `ffplay`:
 
@@ -64,14 +64,26 @@ Connect any RTSP client to the stream, for example with VLC or `ffplay`:
 ffplay rtsp://localhost:8554/
 ```
 
-### GigE Vision
+### GigE Vision / GenICam
 
-On the **GigE Vision** tab the app acts as a GigE Vision device: it answers
-**GVCP** discovery/control on UDP `3956` (configurable) and streams frames over
-**GVSP** as `RGB8` (leader / payload / trailer packets). A GigE Vision controller
-can discover it, set the stream destination and start acquisition; alternatively
-set a **stream target host/port** in Settings to push GVSP directly without a
-controller. Per-frame resolution, FPS and native mode are shared with RTSP.
+GenICam is not a transport of its own — it is the *generic feature-description*
+standard that runs **on top of** GigE Vision. Because they belong together, they
+share one tab. On the **GigE Vision / GenICam** tab the app is a single device
+that is both at once:
+
+- **GigE Vision transport** — answers **GVCP** discovery/control on UDP `3956`
+  (configurable) and streams frames over **GVSP** as `RGB8` (leader / payload /
+  trailer packets). A controller can discover it, set the stream destination and
+  start acquisition; alternatively set a **stream target host/port** in Settings
+  to push GVSP directly without a controller.
+- **GenICam feature layer** — additionally serves a **GenApi feature XML**
+  (advertised through the bootstrap URL register and retrieved over GVCP
+  `READMEM`) describing named features such as `Width`, `Height`, `PixelFormat`,
+  `PayloadSize`, `AcquisitionMode` and the `AcquisitionStart` / `AcquisitionStop`
+  commands, so any GenICam / GenTL consumer (Aravis, Harvester, vendor SDKs) can
+  enumerate and read them by name.
+
+Per-frame resolution, FPS and native mode are shared with RTSP.
 
 ### HTTP image source
 
