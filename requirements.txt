@@ -1,5 +1,5 @@
 opencv-python-headless
 numpy
 pygrabber; sys_platform == "Windows"
-patchelf; sys_platform == "Linux"
+patchelf; sys_platform == "linux"
 nuitka
